@@ -426,6 +426,18 @@ func (c *ResourceGroupsController) OnResponse(
 	return tmp.(*groupCostController).onResponse(req, resp)
 }
 
+func (c *ResourceGroupsController) AddTiFlashReplicaSyncConsumption(
+	ctx context.Context, resourceGroupName string, writeBytes int64,
+) error {
+	gc, err := c.tryGetResourceGroup(ctx, resourceGroupName)
+	if err != nil {
+		failedRequestCounter.WithLabelValues(resourceGroupName).Inc()
+		return err
+	}
+	gc.addTiFlashReplicaSyncConsumption(writeBytes)
+	return nil
+}
+
 type groupCostController struct {
 	*rmpb.ResourceGroup
 	mainCfg     *Config
@@ -1108,6 +1120,15 @@ func (gc *groupCostController) onResponse(
 	gc.mu.Unlock()
 
 	return delta, nil
+}
+
+func (gc *groupCostController) addTiFlashReplicaSyncConsumption(writeBytes int64) {
+	delta := &rmpb.Consumption{}
+	delta.WriteBytes = float64(writeBytes)
+	delta.WRU = float64(gc.mainCfg.WriteBytesCost) * float64(writeBytes)
+	gc.mu.Lock()
+	add(gc.mu.consumption, delta)
+	gc.mu.Unlock()
 }
 
 // CheckResourceGroupExist checks if groupsController map {rg.name -> resource group controller}
